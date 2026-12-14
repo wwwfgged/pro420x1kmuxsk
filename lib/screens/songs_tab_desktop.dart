@@ -179,7 +179,7 @@ class _DesktopSidebar extends StatelessWidget {
                   ),
                   GestureDetector(
                     onTap: onVersionTap,
-                    child: UiChip(label: 'v6.2.0', color: AppPalette.textMuted),
+                    child: UiChip(label: 'v6.2.1', color: AppPalette.textMuted),
                   ),
                 ],
               ),
@@ -975,7 +975,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
 
       final list = (jsonDecode(resp.body) as List<dynamic>).cast<Map<String, dynamic>>();
-      const currentStr = '6.2.0';
+      const currentStr = '6.2.1';
       final currentVer = parseVersion(currentStr);
 
       Map<String, dynamic>? best;
@@ -1091,7 +1091,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         onTap: _onVersionTextTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: UiSpace.x2),
-          child: Text('${AppConfig.displayName} v6.2.0', style: UiText.caption),
+          child: Text('${AppConfig.displayName} v6.2.1', style: UiText.caption),
         ),
       ),
       const SizedBox(height: UiSpace.x1),
@@ -1173,16 +1173,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     widget.onWallpaperChanged?.call();
                   })
               : Icon(Icons.chevron_right_rounded, color: AppPalette.textGhost),
+        if (AppConfig.hasCustomBgImage)
+          UiTile(icon: Icons.hide_image_rounded, iconColor: AppPalette.danger,
+            title: 'Прибрати фото',
+            trailing: Icon(Icons.chevron_right_rounded, color: AppPalette.textGhost),
             onTap: () async {
-              final picker = ImagePicker();
-              final img = await picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
-              if (img != null) {
-                await AppConfig.setBgImagePath(await persistPickedImage(img.path, 'bg_image'));
-                setState(() {});
-                widget.onWallpaperChanged?.call();
-              }
+              await AppConfig.setBgImagePath(null);
+              setState(() {});
+              widget.onWallpaperChanged?.call();
             })
-        else ...[
+        else
           UiToggleTile(
             icon: Icons.wallpaper_rounded,
             iconColor: AppPalette.success,
@@ -1194,20 +1194,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               setState(() {});
               widget.onWallpaperChanged?.call();
             }),
-          UiToggleTile(
-            icon: Icons.brightness_6_rounded,
-            iconColor: AppPalette.warmAccent,
-            title: 'Світла тема',
-            subtitle: 'Світлий вигляд плеєра та налаштувань',
-            value: AppConfig.isLightMode,
-            onChanged: (v) async {
-              await AppConfig.setColorMode(v ? 'light' : 'dark');
-              if (Platform.isWindows) WinTheme.setTitleBarDark(!v);
-              setState(() {});
-              widget.onWallpaperChanged?.call();
-            }),
-        ],
-      ]),
+        UiToggleTile(
+          icon: Icons.brightness_6_rounded,
+          iconColor: AppPalette.warmAccent,
+          title: 'Світла тема',
+          subtitle: 'Світлий вигляд додатку та мініплеєра',
+          value: AppConfig.isLightMode,
+          onChanged: (v) async {
+            await AppConfig.setColorMode(v ? 'light' : 'dark');
+            if (Platform.isWindows) WinTheme.setTitleBarDark(!v);
+            setState(() {});
+            widget.onWallpaperChanged?.call();
+          }),
 
       const SizedBox(height: UiSpace.x4),
 
@@ -1243,7 +1241,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
       UiSection(title: 'Про додаток', children: [
         UiTile(icon: Icons.info_outline_rounded, iconColor: AppPalette.success,
-          title: 'Версія', subtitle: 'pro420x1kmuxsk v6.2.0 ($platformLabel)'),
+          title: 'Версія', subtitle: 'pro420x1kmuxsk v6.2.1 ($platformLabel)'),
         UiTile(icon: Icons.system_update_rounded, iconColor: AppPalette.accent,
           title: 'Оновлення',
           subtitle: 'Перевірити оновлення через GitHub',

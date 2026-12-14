@@ -16,7 +16,7 @@ class DownloadTab extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(UiSpace.x5, UiSpace.x5, UiSpace.x5, UiSpace.x4),
       child: UiPageHeader(
         title: 'Завантажити',
-        subtitle: 'pro420x1kmuxsk v6.2.0',
+        subtitle: 'pro420x1kmuxsk v6.2.1',
       ),
     ),
     Expanded(child: UniversalDownloader(onSongAdded: onSongAdded)),

@@ -78,7 +78,7 @@ void main() {
     await tester.pumpWidget(_root());
     await tester.pumpAndSettle();
 
-    final version = find.textContaining('v6.2.0').first;
+    final version = find.textContaining('v6.2.1').first;
     for (var i = 0; i < 5; i++) {
       await tester.tap(version);
       await tester.pump(const Duration(milliseconds: 40));

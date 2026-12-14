@@ -5,7 +5,7 @@ import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
 import '../platform_utils.dart';
 
-/// Конфігурація додатку pro420x1kmuxsk v6.2.0 (Windows)
+/// Конфігурація додатку pro420x1kmuxsk v6.2.1 (Windows)
 /// 
 /// Ключі запуску:
 ///   --help        Показати список ключів
@@ -257,7 +257,7 @@ class AppConfig {
   static void _printHelp() {
     print('''
 ╔══════════════════════════════════════════════╗
-║        pro420x1kmuxsk v6.2.0 (Windows)        ║
+║        pro420x1kmuxsk v6.2.1 (Windows)        ║
 ╚══════════════════════════════════════════════╝
 
 Використання:
