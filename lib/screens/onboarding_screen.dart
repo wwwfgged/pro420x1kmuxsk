@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../theme/app_palette.dart';
 import 'package:image_picker/image_picker.dart';
 import '../config/app_config.dart';
 import '../platform_utils.dart';
 import '../google_drive_service.dart';
+import '../ui/ui.dart';
 
 /// Wizard першого запуску: вітання → де зберігається музика →
 /// Google Drive (опційно) → дизайн (шпалери/фон, платформозалежно) →
@@ -45,17 +47,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFF0A0A0F),
-    body: SafeArea(child: Column(children: [
-      const SizedBox(height: 12),
+    backgroundColor: Colors.transparent,
+    body: UiPageBackground(child: SafeArea(child: Column(children: [
+      const SizedBox(height: UiSpace.x3),
       // Індикатор кроків
       Row(mainAxisAlignment: MainAxisAlignment.center, children: List.generate(_total, (i) =>
-        AnimatedContainer(duration: const Duration(milliseconds: 250),
-          margin: const EdgeInsets.symmetric(horizontal: 4),
+        AnimatedContainer(duration: UiDuration.slow,
+          margin: const EdgeInsets.symmetric(horizontal: UiSpace.x1),
           width: i == _page ? 22 : 8, height: 8,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(4),
-            color: i <= _page ? const Color(0xFF7C5CFC) : const Color(0xFF2A2A40))))),
+            color: i <= _page ? AppPalette.accent : AppPalette.surfaceSunken)))),
       Expanded(child: PageView(
         controller: _pageController,
         physics: const NeverScrollableScrollPhysics(),
@@ -71,7 +73,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             }),
           _DesignStep(onFinish: _finish),
         ])),
-    ])));
+    ]))),
+  );
 }
 
 class _StepScaffold extends StatelessWidget {
@@ -90,30 +93,30 @@ class _StepScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 32),
+    padding: const EdgeInsets.symmetric(horizontal: UiSpace.x8),
     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
       Container(width: 96, height: 96,
         decoration: BoxDecoration(shape: BoxShape.circle,
-          gradient: LinearGradient(colors: [iconColor.withOpacity(0.25), iconColor.withOpacity(0.05)]),
-          border: Border.all(color: iconColor.withOpacity(0.4))),
+          color: iconColor.withOpacity(AppPalette.light ? 0.12 : 0.16),
+          border: Border.all(color: iconColor.withOpacity(0.35))),
         child: Icon(icon, size: 44, color: iconColor)),
-      const SizedBox(height: 28),
+      const SizedBox(height: UiSpace.x6),
       Text(title, textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
-      const SizedBox(height: 10),
+        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppPalette.onSurface)),
+      const SizedBox(height: UiSpace.x3),
       Text(subtitle, textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 14, color: Color(0xFF9A9AB8), height: 1.4)),
-      if (extra != null) ...[const SizedBox(height: 20), extra!],
-      const SizedBox(height: 36),
-      SizedBox(width: double.infinity, height: 52, child: ElevatedButton(
+        style: TextStyle(fontSize: 14, color: AppPalette.textSecondary, height: 1.4)),
+      if (extra != null) ...[const SizedBox(height: UiSpace.x5), extra!],
+      const SizedBox(height: UiSpace.x8),
+      UiButton(
+        label: buttonLabel,
+        variant: UiButtonVariant.primary,
+        expand: true,
+        height: 52,
         onPressed: onNext,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF7C5CFC), foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          elevation: 0),
-        child: Text(buttonLabel, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)))),
-      if (secondaryAction != null) ...[const SizedBox(height: 10), secondaryAction!],
-      const SizedBox(height: 24),
+      ),
+      if (secondaryAction != null) ...[const SizedBox(height: UiSpace.x2), secondaryAction!],
+      const SizedBox(height: UiSpace.x6),
     ]));
 }
 
@@ -122,7 +125,7 @@ class _WelcomeStep extends StatelessWidget {
   const _WelcomeStep({required this.onNext});
   @override
   Widget build(BuildContext context) => _StepScaffold(
-    icon: Icons.music_note_rounded, iconColor: const Color(0xFF7C5CFC),
+    icon: Icons.music_note_rounded, iconColor: AppPalette.accent,
     title: 'Вітаємо в pro420x1kmuxsk',
     subtitle: 'Твій особистий музичний плеєр — з завантаженням із YouTube/TikTok, '
       'плейлистами й резервним копіюванням у Google Drive.\n\nНалаштуємо кілька речей за хвилину.',
@@ -134,16 +137,15 @@ class _MusicFolderStep extends StatelessWidget {
   const _MusicFolderStep({required this.onNext});
   @override
   Widget build(BuildContext context) => _StepScaffold(
-    icon: Icons.folder_rounded, iconColor: const Color(0xFF4CAF50),
+    icon: Icons.folder_rounded, iconColor: AppPalette.success,
     title: 'Де зберігається музика',
     subtitle: 'Всі завантажені пісні й обкладинки автоматично зберігаються тут:',
-    extra: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF12121E), borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF2A2A40))),
+    extra: UiSurface(
+      tone: UiTone.raised,
+      padding: const EdgeInsets.symmetric(horizontal: UiSpace.x4, vertical: UiSpace.x3),
       child: Text(AppConfig.musicDirDisplay, textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, color: Color(0xFF7C5CFC), fontFamily: 'monospace'))),
+        style: TextStyle(fontSize: 12, color: AppPalette.accent, fontFamily: 'monospace')),
+    ),
     buttonLabel: 'Далі', onNext: onNext);
 }
 
@@ -154,7 +156,7 @@ class _GoogleDriveStep extends StatelessWidget {
   const _GoogleDriveStep({required this.onNext, required this.onSignIn, required this.signingIn});
   @override
   Widget build(BuildContext context) => _StepScaffold(
-    icon: Icons.cloud_rounded, iconColor: const Color(0xFF2196F3),
+    icon: Icons.cloud_rounded, iconColor: AppPalette.info,
     title: 'Резервне копіювання',
     subtitle: GoogleDriveService.isSignedIn
       ? 'Вхід виконано: ${GoogleDriveService.userEmail ?? ""}\nТвої плейлисти можна зберігати в Google Drive.'
@@ -162,12 +164,13 @@ class _GoogleDriveStep extends StatelessWidget {
         'Можна зробити це й пізніше в Налаштуваннях.',
     buttonLabel: GoogleDriveService.isSignedIn ? 'Далі' : 'Пропустити',
     onNext: onNext,
-    secondaryAction: GoogleDriveService.isSignedIn ? null : TextButton(
+    secondaryAction: GoogleDriveService.isSignedIn ? null : UiButton(
+      label: signingIn ? 'Вхід...' : 'Увійти через Google',
+      icon: Icons.login_rounded,
+      variant: UiButtonVariant.ghost,
+      foreground: AppPalette.info,
       onPressed: signingIn ? null : onSignIn,
-      child: signingIn
-        ? const SizedBox(width: 18, height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF2196F3)))
-        : const Text('Увійти через Google', style: TextStyle(color: Color(0xFF2196F3)))));
+    ));
 }
 
 class _DesignStep extends StatefulWidget {
@@ -180,7 +183,7 @@ class _DesignStep extends StatefulWidget {
 class _DesignStepState extends State<_DesignStep> {
   @override
   Widget build(BuildContext context) => _StepScaffold(
-    icon: Icons.palette_rounded, iconColor: const Color(0xFFFC5C9C),
+    icon: Icons.palette_rounded, iconColor: AppPalette.accentSecondary,
     title: 'Готово!',
     subtitle: Platform.isWindows
       ? 'Можеш увімкнути шпалери робочого столу як фон плеєра прямо зараз — або будь-коли пізніше в Налаштуваннях.'
@@ -195,13 +198,12 @@ class _WallpaperToggleInline extends StatelessWidget {
   final VoidCallback onChanged;
   const _WallpaperToggleInline({required this.onChanged});
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-    decoration: BoxDecoration(color: const Color(0xFF12121E), borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xFF2A2A40))),
+  Widget build(BuildContext context) => UiSurface(
+    tone: UiTone.raised,
+    padding: const EdgeInsets.symmetric(horizontal: UiSpace.x4, vertical: UiSpace.x1),
     child: Row(children: [
-      const Expanded(child: Text('Шпалери як фон', style: TextStyle(fontSize: 13, color: Colors.white))),
-      Switch(value: AppConfig.wallpaperBg, activeColor: const Color(0xFF7C5CFC),
+      Expanded(child: Text('Шпалери як фон', style: TextStyle(fontSize: 13, color: AppPalette.onSurface))),
+      UiSwitch(value: AppConfig.wallpaperBg,
         onChanged: (v) async { await AppConfig.setWallpaperBg(v); onChanged(); }),
     ]));
 }
@@ -210,20 +212,17 @@ class _BgImagePickerInline extends StatelessWidget {
   final VoidCallback onChanged;
   const _BgImagePickerInline({required this.onChanged});
   @override
-  Widget build(BuildContext context) => Material(color: Colors.transparent, child: InkWell(
-    borderRadius: BorderRadius.circular(12),
-    onTap: () async {
-      final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90);
-      if (img != null) { await AppConfig.setBgImagePath(await persistPickedImage(img.path, 'bg_image')); onChanged(); }
-    },
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(color: const Color(0xFF12121E), borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF2A2A40))),
-      child: Row(children: [
-        const Icon(Icons.image_rounded, color: Color(0xFF4CAF50), size: 20),
-        const SizedBox(width: 10),
-        Expanded(child: Text(AppConfig.bgImagePath != null ? 'Зображення вибрано ✓' : 'Обрати зображення з галереї',
-          style: const TextStyle(fontSize: 13, color: Colors.white))),
-      ]))));
+  Widget build(BuildContext context) => UiSurface(
+    tone: UiTone.raised,
+    padding: EdgeInsets.zero,
+    clipBehavior: Clip.antiAlias,
+    child: UiTile(
+      icon: Icons.image_rounded,
+      iconColor: AppPalette.success,
+      title: AppConfig.bgImagePath != null ? 'Зображення вибрано ✓' : 'Обрати зображення з галереї',
+      onTap: () async {
+        final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90);
+        if (img != null) { await AppConfig.setBgImagePath(await persistPickedImage(img.path, 'bg_image')); onChanged(); }
+      },
+    ));
 }

@@ -1,10 +1,9 @@
 ﻿import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart';
-import '../models/song.dart';
 import '../download_core.dart';
+import '../youtube_playlist.dart';
+import '../theme/app_palette.dart';
+import '../ui/ui.dart';
 
 class DownloadTab extends StatelessWidget {
   final VoidCallback onSongAdded;
@@ -13,16 +12,13 @@ class DownloadTab extends StatelessWidget {
   @override
   // bottom:false — нижній відступ уже дає Scaffold (bottomSheet + навігація).
   Widget build(BuildContext context) => SafeArea(bottom: false, child: Column(children: [
-    Padding(padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        ShaderMask(
-          shaderCallback: (b) => const LinearGradient(
-            colors: [Color(0xFF7C5CFC), Color(0xFFFC5C9C)]).createShader(b),
-          child: const Text('Завантажити',
-            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Colors.white))),
-        const Text('pro420x1kmuxsk v6.1.0',
-          style: TextStyle(color: Color(0xFF6A6A88), fontSize: 11)),
-      ])),
+    Padding(
+      padding: const EdgeInsets.fromLTRB(UiSpace.x5, UiSpace.x5, UiSpace.x5, UiSpace.x4),
+      child: UiPageHeader(
+        title: 'Завантажити',
+        subtitle: 'pro420x1kmuxsk v6.2.0',
+      ),
+    ),
     Expanded(child: UniversalDownloader(onSongAdded: onSongAdded)),
   ]));
 }
@@ -37,130 +33,405 @@ class UniversalDownloader extends StatefulWidget {
 
 class _UniversalDownloaderState extends State<UniversalDownloader> {
   final _ctrl = TextEditingController();
-  final _plCtrl = TextEditingController();
+  final _folderCtrl = TextEditingController();
   bool _loading = false;
+  bool _fetching = false;
   String _status = '';
   String? _thumbUrl;
   double _progress = 0;
   String _progressText = '';
 
-  // Тимчасово вимкнено: завантаження плейлістів поки нестабільне.
-  bool get _isYtPlaylist => false;
-  bool get _isYt => _ctrl.text.contains('youtube.com') || _ctrl.text.contains('youtu.be');
-  bool get _isTt => _ctrl.text.contains('tiktok.com');
+  /// Розпізнаний плейліст (YouTube/Spotify) і вибрані індекси треків.
+  ImportedPlaylist? _playlist;
+  final Set<int> _selected = {};
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _folderCtrl.dispose();
+    super.dispose();
+  }
+
+  String get _url => _ctrl.text.trim();
+  bool get _isSpotify => isSpotifyPlaylistUrl(_url);
+  bool get _isYtPlaylist => isYoutubePlaylistUrl(_url);
+  bool get _isPlaylist => _isSpotify || _isYtPlaylist;
+  bool get _isYtVideo =>
+      !_isPlaylist && (_url.contains('youtube.com') || _url.contains('youtu.be'));
+  bool get _isTt => _url.contains('tiktok.com');
 
   String get _detectedType {
-    final url = _ctrl.text.trim();
-    if (url.isEmpty) return '';
-    if (url.contains('tiktok.com')) return 'TikTok відео';
-    if (_isYtPlaylist) return 'YouTube Плейліст';
-    if (url.contains('youtube.com') || url.contains('youtu.be')) return 'YouTube Відео';
+    if (_url.isEmpty) return '';
+    if (_isTt) return 'TikTok відео';
+    if (_isYtPlaylist) return 'YouTube плейліст';
+    if (_isSpotify) {
+      final link = spotifyLinkFromUrl(_url);
+      return link?.kind == 'album' ? 'Spotify альбом' : 'Spotify плейліст';
+    }
+    if (_isYtVideo) return 'YouTube відео';
     return '';
+  }
+
+  void _onUrlChanged(String _) {
+    setState(() {
+      // Посилання змінилось — старий розпізнаний плейліст більше не актуальний.
+      _playlist = null;
+      _selected.clear();
+      _status = '';
+      _progress = 0;
+      _progressText = '';
+      _thumbUrl = null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final type = _detectedType;
-    return SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(
+    final pl = _playlist;
+    final busy = _loading || _fetching;
+    return SingleChildScrollView(padding: const EdgeInsets.all(UiSpace.x5), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(decoration: BoxDecoration(color: const Color(0xFF12121A),
-          borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF2A2A40))),
-          child: TextField(controller: _ctrl, style: const TextStyle(color: Colors.white, fontSize: 14),
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              hintText: 'Вставте посилання YouTube або TikTok',
-              hintStyle: TextStyle(color: Color(0xFF6A6A88), fontSize: 13),
-              prefixIcon: Icon(Icons.link_rounded, color: Color(0xFF7C5CFC)),
-              border: InputBorder.none, contentPadding: EdgeInsets.all(16)))),
+        UiTextField(
+          controller: _ctrl,
+          hint: 'Вставте посилання YouTube, Spotify або TikTok',
+          icon: Icons.link_rounded,
+          height: 52,
+          onChanged: _onUrlChanged,
+          onSubmitted: (_) => _isPlaylist ? _fetchPlaylist() : _download(),
+        ),
         if (type.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: const Color(0xFF7C5CFC).withOpacity(0.15),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFF7C5CFC).withOpacity(0.3))),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.auto_awesome_rounded, color: Color(0xFF7C5CFC), size: 14),
-              const SizedBox(width: 6),
-              Text('Визначено: $type',
-                style: const TextStyle(color: Color(0xFF7C5CFC), fontSize: 12, fontWeight: FontWeight.w600)),
-            ])),
+          const SizedBox(height: UiSpace.x3),
+          UiChip(
+            label: 'Визначено: $type',
+            icon: Icons.auto_awesome_rounded,
+            color: AppPalette.accent,
+          ),
         ],
-        // Завантаження плейлістів тимчасово вимкнено.
-        if (_ctrl.text.contains('list=')) ...[
-          const SizedBox(height: 12),
-          Container(padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: const Color(0xFF2A1A1A),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF5C3A3A))),
-            child: const Row(children: [
-              Icon(Icons.info_outline_rounded, color: Color(0xFFFC8C5C), size: 18),
-              SizedBox(width: 8),
-              Expanded(child: Text('Завантаження плейлістів тимчасово вимкнено.',
-                style: TextStyle(color: Color(0xFFE8C8B8), fontSize: 13))),
-            ])),
+        if (_isSpotify && pl == null) ...[
+          const SizedBox(height: UiSpace.x3),
+          const UiNotice(
+            icon: Icons.info_outline_rounded,
+            text: 'Spotify не віддає аудіо напряму: кожен трек буде знайдено '
+                'на YouTube за назвою та виконавцем.',
+            tone: UiTone.info,
+          ),
         ],
-        const SizedBox(height: 14),
-        GestureDetector(onTap: _loading ? null : _download,
-          child: Container(width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 16),
-            decoration: BoxDecoration(
-              gradient: _loading ? null : const LinearGradient(colors: [Color(0xFF7C5CFC), Color(0xFFFC5C9C)]),
-              color: _loading ? const Color(0xFF2A2A40) : null,
-              borderRadius: BorderRadius.circular(16)),
-            child: Center(child: _loading
-              ? Row(mainAxisSize: MainAxisSize.min, children: [
-                  const SizedBox(width: 20, height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF7C5CFC))),
-                  const SizedBox(width: 12),
-                  Text('Завантаження... $_progressText',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                ])
-              : const Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.download_rounded, color: Colors.white), SizedBox(width: 8),
-                  Text('Завантажити', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)),
-                ])))),
+        const SizedBox(height: UiSpace.x4),
+
+        // Основна дія: плейліст спершу показує список треків.
+        if (_isPlaylist && pl == null)
+          UiButton(
+            label: _fetching ? 'Отримую список...' : 'Отримати список треків',
+            icon: _fetching ? null : Icons.playlist_add_rounded,
+            variant: UiButtonVariant.primary,
+            expand: true,
+            height: 50,
+            onPressed: busy ? null : _fetchPlaylist,
+          )
+        else if (!_isPlaylist)
+          UiButton(
+            label: _loading ? 'Завантаження... $_progressText' : 'Завантажити',
+            icon: _loading ? null : Icons.download_rounded,
+            variant: UiButtonVariant.primary,
+            expand: true,
+            height: 50,
+            onPressed: _loading ? null : _download,
+          ),
+
         if (_loading && _progress > 0) ...[
-          const SizedBox(height: 12),
-          ClipRRect(borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(value: _progress,
-              backgroundColor: const Color(0xFF2A2A40),
-              valueColor: const AlwaysStoppedAnimation(Color(0xFF7C5CFC)), minHeight: 8)),
-          const SizedBox(height: 6),
-          Text('${(_progress * 100).toInt()}%  $_progressText',
-            style: const TextStyle(color: Color(0xFF6A6A88), fontSize: 12)),
+          const SizedBox(height: UiSpace.x3),
+          UiProgressBar(value: _progress, height: 8),
+          const SizedBox(height: UiSpace.x2),
+          Text('${(_progress * 100).toInt()}%  $_progressText', style: UiText.caption),
         ],
-        if (_thumbUrl != null) ...[
-          const SizedBox(height: 16),
-          ClipRRect(borderRadius: BorderRadius.circular(16),
+
+        if (pl != null) ...[
+          const SizedBox(height: UiSpace.x4),
+          ..._buildPlaylistSection(pl),
+        ],
+
+        if (_thumbUrl != null && pl == null) ...[
+          const SizedBox(height: UiSpace.x4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(UiRadius.xl),
             child: Image.network(_thumbUrl!, width: double.infinity, height: 170, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink())),
+              errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+          ),
         ],
         if (_status.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Container(padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: const Color(0xFF12121A),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF2A2A40))),
+          const SizedBox(height: UiSpace.x3),
+          UiSurface(
+            tone: UiTone.raised,
+            padding: const EdgeInsets.all(UiSpace.x4),
             child: Text(_status,
-              style: const TextStyle(color: Color(0xFFE8E8F0), fontSize: 13, height: 1.6))),
+              style: TextStyle(color: AppPalette.onSurface, fontSize: 13, height: 1.6)),
+          ),
         ],
       ]));
   }
 
-  Future<void> _download() async {
-    final url = _ctrl.text.trim();
-    if (url.isEmpty) { setState(() => _status = '⚠️ Вставте посилання'); return; }
-    final isPlaylistLink = url.contains('playlist?list=') || (url.contains('youtube') && url.contains('list='));
-    if (isPlaylistLink) {
-      setState(() => _status = '⚠️ Завантаження плейлістів тимчасово вимкнено.');
-      return;
+  List<Widget> _buildPlaylistSection(ImportedPlaylist pl) {
+    return [
+      UiSurface(
+        tone: UiTone.raised,
+        padding: const EdgeInsets.all(UiSpace.x3),
+        child: Row(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(UiRadius.sm),
+            child: SizedBox(
+              width: 54,
+              height: 54,
+              child: pl.coverUrl == null
+                  ? UiIconBadge(icon: Icons.queue_music_rounded, color: AppPalette.accent, size: 54)
+                  : Image.network(pl.coverUrl!, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => UiIconBadge(
+                          icon: Icons.queue_music_rounded,
+                          color: AppPalette.accent,
+                          size: 54)),
+            ),
+          ),
+          const SizedBox(width: UiSpace.x3),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(pl.title,
+              style: TextStyle(color: AppPalette.onSurface, fontSize: 14, fontWeight: FontWeight.w600),
+              maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Text('${pl.source} • ${pl.length} треків', style: UiText.caption),
+          ])),
+        ]),
+      ),
+      const SizedBox(height: UiSpace.x4),
+      UiTextField(
+        controller: _folderCtrl,
+        hint: 'Назва папки для треків',
+        icon: Icons.folder_rounded,
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: UiSpace.x3),
+      Row(children: [
+        Expanded(
+          child: Text('Вибрано ${_selected.length} з ${pl.length}', style: UiText.caption),
+        ),
+        UiButton(
+          label: 'Усі',
+          variant: UiButtonVariant.ghost,
+          compact: true,
+          onPressed: _loading
+              ? null
+              : () => setState(() {
+                    _selected
+                      ..clear()
+                      ..addAll(List.generate(pl.length, (i) => i));
+                  }),
+        ),
+        const SizedBox(width: UiSpace.x2),
+        UiButton(
+          label: 'Жодного',
+          variant: UiButtonVariant.ghost,
+          compact: true,
+          onPressed: _loading ? null : () => setState(_selected.clear),
+        ),
+      ]),
+      const SizedBox(height: UiSpace.x2),
+      UiSurface(
+        tone: UiTone.sunken,
+        padding: const EdgeInsets.symmetric(vertical: UiSpace.x1),
+        child: Column(children: [
+          for (var i = 0; i < pl.entries.length; i++) _buildTrackRow(i, pl.entries[i]),
+        ]),
+      ),
+      const SizedBox(height: UiSpace.x3),
+      UiButton(
+        label: _loading
+            ? 'Завантаження... $_progressText'
+            : 'Завантажити вибрані (${_selected.length})',
+        icon: _loading ? null : Icons.download_rounded,
+        variant: UiButtonVariant.primary,
+        expand: true,
+        height: 50,
+        onPressed: (_loading || _selected.isEmpty) ? null : _downloadSelected,
+      ),
+    ];
+  }
+
+  Widget _buildTrackRow(int index, ImportedTrack track) {
+    final selected = _selected.contains(index);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _loading
+            ? null
+            : () => setState(() {
+                  if (!_selected.remove(index)) _selected.add(index);
+                }),
+        hoverColor: AppPalette.surfaceHover,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: UiSpace.x3, vertical: UiSpace.x2),
+          child: Row(children: [
+            SizedBox(
+              width: 26,
+              child: Text('${index + 1}', style: UiText.tiny, textAlign: TextAlign.right),
+            ),
+            const SizedBox(width: UiSpace.x2),
+            Icon(
+              selected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+              size: 18,
+              color: selected ? AppPalette.accent : AppPalette.textFaint,
+            ),
+            const SizedBox(width: UiSpace.x2),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(track.title,
+                  style: TextStyle(
+                    color: AppPalette.onSurface,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+                if (track.author != null && track.author!.isNotEmpty)
+                  Text(track.author!,
+                    style: UiText.tiny,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _fetchPlaylist() async {
+    if (_isPlaylist == false) return;
+    setState(() {
+      _fetching = true;
+      _status = 'Отримую плейліст...';
+      _progress = 0;
+      _progressText = '';
+    });
+    try {
+      final pl = await fetchPlaylistByUrl(_url);
+      if (!mounted) return;
+      setState(() {
+        _playlist = pl;
+        _selected
+          ..clear()
+          ..addAll(List.generate(pl.length, (i) => i));
+        _folderCtrl.text = sanitizeMediaName(pl.title, maxLength: 60);
+        _status = 'Знайдено: "${pl.title}" — ${pl.length} треків';
+        _thumbUrl = pl.coverUrl;
+        _fetching = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _status = '❌ $e';
+        _fetching = false;
+      });
     }
-    if (_isYt) {
+  }
+
+  Future<void> _downloadSelected() async {
+    final pl = _playlist;
+    if (pl == null || _selected.isEmpty) return;
+    final indices = _selected.toList()..sort();
+    final folder = sanitizeMediaName(_folderCtrl.text, maxLength: 60);
+
+    setState(() {
+      _loading = true;
+      _status = 'Підготовка...';
+      _progress = 0;
+      _progressText = '0/${indices.length}';
+    });
+
+    final base = await getMusicDir();
+    final dir = Directory('${base.path}/$folder');
+    if (!await dir.exists()) await dir.create(recursive: true);
+
+    final yt = createYoutubeExplode();
+    var ok = 0;
+    var failed = 0;
+    final savedPaths = <String>[];
+    try {
+      for (var n = 0; n < indices.length; n++) {
+        if (!mounted) break;
+        final track = pl.entries[indices[n]];
+        setState(() {
+          _status = '[${n + 1}/${indices.length}] ${track.title}';
+          _progress = n / indices.length;
+          _progressText = '${n + 1}/${indices.length}';
+        });
+
+        var lastPercent = -1;
+        final path = await downloadPlaylistTrack(
+          track,
+          targetDir: dir,
+          youtube: yt,
+          onProgress: (message, p) {
+            if (!mounted) return;
+            final overall = (n + p.clamp(0.0, 1.0)) / indices.length;
+            final percent = (overall * 100).floor();
+            if (percent == lastPercent) return;
+            lastPercent = percent;
+            setState(() {
+              _status = '[${n + 1}/${indices.length}] ${track.title}\n$message';
+              _progress = overall;
+            });
+          },
+        );
+        if (path != null) {
+          ok++;
+          savedPaths.add(path);
+        } else {
+          failed++;
+        }
+      }
+
+      // Створюємо/оновлюємо плейлист зі завантаженими треками, щоб імпорт
+      // було видно в розділі «Плейлисти» після перечитування бібліотеки.
+      var playlistSaved = false;
+      if (ok > 0) {
+        try {
+          await saveDownloadedPlaylist(folder, savedPaths);
+          playlistSaved = true;
+        } catch (_) {}
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _status = '✅ Завантажено: $ok з ${indices.length} треків\n'
+            'Папка: $folder'
+            '${playlistSaved ? '\nПлейлист «$folder» збережено' : ''}'
+            '${failed > 0 ? '\n⚠️ Не вдалося: $failed' : ''}';
+        _progress = 1.0;
+        _progressText = '';
+        _loading = false;
+      });
+      if (ok > 0) widget.onSongAdded();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _status = '❌ Помилка: $e';
+        _loading = false;
+        _progress = 0;
+      });
+    } finally {
+      yt.close();
+    }
+  }
+
+  Future<void> _download() async {
+    final url = _url;
+    if (url.isEmpty) { setState(() => _status = '⚠️ Вставте посилання'); return; }
+    if (_isPlaylist) { await _fetchPlaylist(); return; }
+    if (_isYtVideo) {
       await _downloadYtVideo(url);
     } else if (_isTt) {
       await _downloadTikTok(url);
     } else {
-      setState(() => _status = '⚠️ Не розпізнано. Підтримується: YouTube, TikTok');
+      setState(() => _status =
+          '⚠️ Не розпізнано. Підтримується: YouTube-відео, плейліст YouTube/Spotify, TikTok');
     }
   }
 
@@ -170,7 +441,7 @@ class _UniversalDownloaderState extends State<UniversalDownloader> {
       // Показуємо мініатюру якомога раніше (окремим швидким запитом),
       // сама логіка завантаження — у спільній download_core.dart,
       // яку так само використовує відновлення з Google Drive.
-      final yt = YoutubeExplode();
+      final yt = createYoutubeExplode();
       try {
         final video = await yt.videos.get(url);
         if (mounted) setState(() => _thumbUrl = video.thumbnails.highResUrl);
@@ -189,69 +460,6 @@ class _UniversalDownloaderState extends State<UniversalDownloader> {
     } catch (e) {
       setState(() { _status = '❌ Помилка: $e'; _loading = false; _progress = 0; });
     }
-  }
-
-  Future<void> _downloadYtPlaylist(String url) async {
-    final plName = _plCtrl.text.trim();
-    if (plName.isEmpty) { setState(() => _status = '⚠️ Введіть назву папки плейлісту'); return; }
-    setState(() { _loading = true; _status = 'Отримую плейліст...'; _progress = 0.05; _thumbUrl = null; });
-    final yt = YoutubeExplode();
-    try {
-      final base = await getMusicDir();
-      final plDir = Directory('${base.path}/$plName');
-      if (!await plDir.exists()) await plDir.create();
-      final playlist = await yt.playlists.get(url);
-      final videos = await yt.playlists.getVideos(playlist.id).toList();
-      final total = videos.length;
-      setState(() {
-        _status = 'Знайдено: "${playlist.title}"\n$total відео';
-        _progress = 0.10;
-        _thumbUrl = videos.isNotEmpty ? videos.first.thumbnails.highResUrl : null;
-      });
-      int done = 0;
-      for (final v in videos) {
-        if (!mounted) break;
-        setState(() {
-          _status = '[${done+1}/$total] ${v.title}';
-          _progress = 0.10 + (done / total) * 0.88;
-          _progressText = '${done+1}/$total';
-        });
-        try {
-          final safe = v.title.replaceAll(RegExp(r'[<>:"/\\|?*#]'), '').trim();
-          try {
-            final t = await http.get(Uri.parse(v.thumbnails.highResUrl)).timeout(const Duration(seconds: 8));
-            if (t.statusCode == 200) await File('${plDir.path}/$safe.jpg').writeAsBytes(t.bodyBytes);
-          } catch (_) {}
-          StreamManifest manifest;
-          try {
-            manifest = await yt.videos.streams.getManifest(v.id,
-              ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.safari, YoutubeApiClient.ios]);
-          } catch (_) { manifest = await yt.videos.streams.getManifest(v.id); }
-          StreamInfo? info;
-          String fp;
-          if (manifest.muxed.isNotEmpty) {
-            info = manifest.muxed.sortByVideoQuality().first; fp = '${plDir.path}/$safe.mp4';
-          } else if (manifest.audioOnly.isNotEmpty) {
-            info = manifest.audioOnly.withHighestBitrate(); fp = '${plDir.path}/$safe.mp4';
-          } else { done++; continue; }
-          final sink = File(fp).openWrite();
-          await for (final chunk in yt.videos.streams.get(info)) { sink.add(chunk); }
-          await sink.flush(); await sink.close();
-          try {
-            final sourcesFile = File('${base.path}/${SourceStore.fileNameOf()}');
-            await SourceStore.set(sourcesFile, fp, 'https://youtube.com/watch?v=${v.id.value}');
-          } catch (_) {}
-        } catch (_) {}
-        done++;
-      }
-      setState(() {
-        _status = '✅ Плейліст "$plName" завантажено!\n$done/$total відео';
-        _progress = 1.0; _progressText = ''; _loading = false;
-      });
-      widget.onSongAdded();
-    } catch (e) {
-      setState(() { _status = '❌ Помилка: $e'; _loading = false; _progress = 0; });
-    } finally { yt.close(); }
   }
 
   Future<void> _downloadTikTok(String url) async {

@@ -1,16 +1,16 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'player.dart';
 import 'widgets/mobile_player.dart';
 import 'screens/onboarding_screen.dart';
 import 'theme/app_theme.dart';
+import 'theme/app_palette.dart';
+import 'ui/ui.dart';
 import 'win_theme.dart';
 import 'google_drive_service.dart';
 import 'download_core.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 // Models
@@ -68,21 +68,31 @@ class Pro420App extends StatelessWidget {
   final List<String> args;
   const Pro420App({super.key, this.args = const []});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'pro420x1kmuxsk',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData.dark().copyWith(
-      scaffoldBackgroundColor: Colors.transparent,
-      colorScheme: ColorScheme.dark(primary: AppTheme.primary, secondary: AppTheme.secondary),
-      // Явно прибираємо будь-яке декорування тексту за замовчуванням —
-      // на деяких Windows-системах з увімкненою перевіркою орфографії
-      // з'являлись жовті підкреслення під текстом.
-      textTheme: ThemeData.dark().textTheme.apply(decorationColor: Colors.transparent),
-    ),
-    builder: (context, child) => DefaultTextStyle.merge(
-      style: const TextStyle(decoration: TextDecoration.none),
-      child: child ?? const SizedBox.shrink()),
-    home: MainScreen(args: args));
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    // Зміна темної/світлої теми перебудовує весь MaterialApp без перезапуску.
+    valueListenable: AppConfig.themeRevision,
+    builder: (context, _, __) {
+      final light = AppConfig.isLightMode;
+      final base = light ? ThemeData.light() : ThemeData.dark();
+      return MaterialApp(
+        title: 'pro420x1kmuxsk',
+        debugShowCheckedModeBanner: false,
+        theme: base.copyWith(
+          scaffoldBackgroundColor: Colors.transparent,
+          colorScheme: light
+            ? ColorScheme.light(primary: AppTheme.primary, secondary: AppTheme.secondary)
+            : ColorScheme.dark(primary: AppTheme.primary, secondary: AppTheme.secondary),
+          // Явно прибираємо будь-яке декорування тексту за замовчуванням —
+          // на деяких Windows-системах з увімкненою перевіркою орфографії
+          // з'являлись жовті підкреслення під текстом.
+          textTheme: base.textTheme.apply(decorationColor: Colors.transparent),
+        ),
+        builder: (context, child) => DefaultTextStyle.merge(
+          style: const TextStyle(decoration: TextDecoration.none),
+          child: child ?? const SizedBox.shrink()),
+        home: MainScreen(args: args));
+    },
+  );
 }
 
 /// Темний лоадер замість нативного білого splash — показується миттєво
@@ -114,29 +124,31 @@ class _BootSplashState extends State<_BootSplash> with SingleTickerProviderState
 
   @override
   Widget build(BuildContext context) => Container(
-    color: const Color(0xFF0A0A0F),
+    color: AppPalette.scaffold,
     child: Center(child: AnimatedBuilder(
       animation: _ctrl,
       builder: (context, child) {
         // Пульсація (0.85 → 1.0 → 0.85) + повільне обертання кільця навколо.
         final pulse = 0.85 + 0.15 * (0.5 + 0.5 * (1 - (2 * _ctrl.value - 1).abs()));
+        final accent = AppPalette.accent;
+        final accent2 = AppPalette.accentSecondary;
         return Column(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(width: 88, height: 88, child: Stack(alignment: Alignment.center, children: [
             Transform.rotate(angle: _ctrl.value * 6.28318, child: Container(
               width: 88, height: 88,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: SweepGradient(colors: const [
-                  Color(0x007C5CFC), Color(0xFF7C5CFC), Color(0xFFFC5C9C), Color(0x007C5CFC)]))),
+                gradient: SweepGradient(colors: [
+                  accent.withOpacity(0), accent, accent2, accent.withOpacity(0)]))),
             ),
             Container(width: 78, height: 78,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A0A0F))),
-            Transform.scale(scale: pulse, child: const Icon(
-              Icons.music_note_rounded, size: 44, color: Color(0xFF7C5CFC))),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: AppPalette.scaffold)),
+            Transform.scale(scale: pulse, child: Icon(
+              Icons.music_note_rounded, size: 44, color: accent)),
           ])),
           const SizedBox(height: 20),
-          Opacity(opacity: 0.5, child: const Text('pro420x1kmuxsk',
-            style: TextStyle(color: Colors.white, fontSize: 13, letterSpacing: 1))),
+          Opacity(opacity: 0.5, child: Text('pro420x1kmuxsk',
+            style: TextStyle(color: AppPalette.onSurface, fontSize: 13, letterSpacing: 1))),
         ]);
       })));
 }
@@ -158,7 +170,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver, Wi
   int? _currentIndex;
   bool _editMode = false;
   bool _isPlaying = false;
-  Duration _position = Duration.zero;
+  // Позиція треку оновлюється кілька разів на секунду. Тримаємо її в
+  // окремому ValueNotifier, щоб тіки прогресу перемальовували лише
+  // плеєр/оверлей, а не весь екран (список пісень, налаштування,
+  // завантаження) — саме це давало помітні фризи під час відтворення.
+  final ValueNotifier<Duration> _position = ValueNotifier(Duration.zero);
   Duration _duration = Duration.zero;
   bool _isMinimized = false;
   int _versionTapCount = 0;
@@ -181,10 +197,20 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver, Wi
     ]).then((_) {
       if (!mounted) return;
       setState(() => _booted = true);
+      // Конфіг завантажено — підлаштовуємо рамку вікна під обрану тему.
+      // На старті фокус ще може бути не на нашому вікні, тому повторюємо
+      // після першого кадру і ще раз із невеликою затримкою.
+      if (Platform.isWindows) {
+        void applyTitleBar() {
+          if (mounted) WinTheme.setTitleBarDark(!AppConfig.isLightMode);
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) => applyTitleBar());
+        Future.delayed(const Duration(milliseconds: 700), applyTitleBar);
+      }
     });
 
     _loadAll();
-    Player.positionStream.listen((p) { if (mounted) setState(() => _position = p); });
+    Player.positionStream.listen((p) { if (mounted) _position.value = p; });
     Player.durationStream.listen((d) { if (mounted && d != null) setState(() => _duration = d); });
     Player.playingStream.listen((p) { if (mounted) setState(() => _isPlaying = p); });
     // На iOS автоперемикання робить нативний AVQueuePlayer — він продовжує
@@ -269,6 +295,13 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver, Wi
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.detached) Player.stop();
+    // Повернулись із іншої програми — шпалера в Windows могла змінитись
+    // (слайд-шоу, нова картинка). Перечитаємо її й оновимо фон.
+    if (state == AppLifecycleState.resumed && AppConfig.wallpaperBg) {
+      AppConfig.reloadWallpaper().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   bool _isAudio(String p) => RegExp(r'\.(mp3|m4a|aac|mp4|webm|ogg)$', caseSensitive: false).hasMatch(p);
@@ -309,7 +342,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver, Wi
               final nameNoExt = stripAudioExt(basenameOf(audioFile.path));
               String? cover;
               for (final img in imageFiles) {
-                if (stripAudioExt(basenameOf(img.path)) == nameNoExt) { cover = img.path; break; }
+                // Обкладинка треку лежить поруч як «назва.jpg», тому
+                // порівнюємо саме базу без розширення зображення.
+                final imgBase = basenameOf(img.path).replaceAll(
+                    RegExp(r'\.(jpg|jpeg|png|webp)$', caseSensitive: false), '');
+                if (imgBase == nameNoExt) { cover = img.path; break; }
               }
               songs.add(Song(title: nameNoExt, artist: folderName,
                 filePath: audioFile.path, coverPath: cover));
@@ -550,15 +587,15 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       builder: (_) => EditSheet(title: song.title, options: [
         EditOpt(Icons.delete_outline_rounded, Colors.red, 'Видалити',
           () { Navigator.pop(context); _deleteSong(song); }),
-        if (!inPlaylist) EditOpt(Icons.drive_file_rename_outline_rounded, const Color(0xFF7C5CFC), 'Перейменувати',
+        if (!inPlaylist) EditOpt(Icons.drive_file_rename_outline_rounded, AppPalette.accent, 'Перейменувати',
           () { Navigator.pop(context); _renameSong(song); }),
-        if (!inPlaylist) EditOpt(Icons.arrow_upward_rounded, const Color(0xFF4CAF50), 'Вгору',
+        if (!inPlaylist) EditOpt(Icons.arrow_upward_rounded, AppPalette.success, 'Вгору',
           idx > 0 ? () { Navigator.pop(context); _moveSong(song, -1); } : null),
-        if (!inPlaylist) EditOpt(Icons.arrow_downward_rounded, const Color(0xFF4CAF50), 'Вниз',
+        if (!inPlaylist) EditOpt(Icons.arrow_downward_rounded, AppPalette.success, 'Вниз',
           idx < _songs.length - 1 ? () { Navigator.pop(context); _moveSong(song, 1); } : null),
-        EditOpt(Icons.image_rounded, const Color(0xFFFC5C9C), 'Обкладинка',
+        EditOpt(Icons.image_rounded, AppPalette.accentSecondary, 'Обкладинка',
           () { Navigator.pop(context); _changeCover(song); }),
-        if (!inPlaylist) EditOpt(Icons.playlist_add_rounded, const Color(0xFFFFAA00), 'Додати до плейлісту',
+        if (!inPlaylist) EditOpt(Icons.playlist_add_rounded, AppPalette.warmAccent, 'Додати до плейлісту',
           () { Navigator.pop(context); _addToPlaylistDialog(song); }),
       ]));
   }
@@ -590,15 +627,38 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       await _createPlaylist();
       if (_playlists.isEmpty) return;
     }
-    final pl = await showDialog<MusicPlaylist>(context: context, builder: (_) => AlertDialog(
-      backgroundColor: const Color(0xFF12121A),
-      title: const Text('Додати до плейлісту', style: TextStyle(color: Colors.white)),
-      content: Column(mainAxisSize: MainAxisSize.min,
-        children: _playlists.map((p) => ListTile(
-          leading: const Icon(Icons.queue_music_rounded, color: Color(0xFF7C5CFC)),
-          title: Text(p.name, style: const TextStyle(color: Colors.white)),
-          subtitle: Text('${p.songs.length} пісень', style: const TextStyle(color: Color(0xFF6A6A88))),
-          onTap: () => Navigator.pop(context, p))).toList())));
+    final pl = await showUiDialog<MusicPlaylist>(
+      context,
+      title: 'Додати до плейлісту',
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 320),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: _playlists.map((p) => Padding(
+              padding: const EdgeInsets.only(bottom: UiSpace.x2),
+              child: UiSurface(
+                tone: UiTone.base,
+                padding: EdgeInsets.zero,
+                child: UiTile(
+                  icon: Icons.queue_music_rounded,
+                  title: p.name,
+                  subtitle: '${p.songs.length} пісень',
+                  onTap: () => Navigator.pop(context, p),
+                ),
+              ),
+            )).toList(),
+          ),
+        ),
+      ),
+      actions: [
+        UiButton(
+          label: 'Скасувати',
+          variant: UiButtonVariant.ghost,
+          onPressed: () => Navigator.pop(context),
+        ),
+      ],
+    );
     if (pl == null) return;
     try {
       final file = await _playlistsFile();
@@ -613,36 +673,21 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     _loadAll();
   }
 
-  Future<bool?> _confirmDialog(String msg) => showDialog<bool>(context: context,
-    builder: (_) => AlertDialog(
-      backgroundColor: const Color(0xFF12121A),
-      content: Text(msg, style: const TextStyle(color: Colors.white)),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false),
-          child: const Text('Скасувати', style: TextStyle(color: Color(0xFF6A6A88)))),
-        TextButton(onPressed: () => Navigator.pop(context, true),
-          child: const Text('Так', style: TextStyle(color: Colors.red))),
-      ]));
+  Future<bool?> _confirmDialog(String msg) => showUiConfirm(
+    context,
+    title: 'Підтвердження',
+    message: msg,
+    confirmLabel: 'Так',
+    destructive: true,
+  );
 
   Future<String?> _inputDialog(String title, TextEditingController ctrl, {String hint = ''}) =>
-    showDialog<String>(context: context, builder: (_) => AlertDialog(
-      backgroundColor: const Color(0xFF12121A),
-      title: Text(title, style: const TextStyle(color: Colors.white)),
-      content: TextField(controller: ctrl, autofocus: true,
-        style: const TextStyle(color: Colors.white),
-        decoration: InputDecoration(hintText: hint,
-          hintStyle: const TextStyle(color: Color(0xFF6A6A88)),
-          filled: true, fillColor: const Color(0xFF1A1A28),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color(0xFF2A2A40))),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color(0xFF7C5CFC))))),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context),
-          child: const Text('Скасувати', style: TextStyle(color: Color(0xFF6A6A88)))),
-        TextButton(onPressed: () => Navigator.pop(context, ctrl.text.trim()),
-          child: const Text('OK', style: TextStyle(color: Color(0xFF7C5CFC)))),
-      ]));
+    showUiPrompt(
+      context,
+      title: title,
+      controller: ctrl,
+      hint: hint,
+    );
 
   void _onVersionTap() {
     _versionTapCount++;
@@ -680,9 +725,9 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     if (found != null) {
       try {
         await Process.start(found, []);
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('🔥 DOOM запущено!', style: TextStyle(fontWeight: FontWeight.bold)),
-          backgroundColor: Color(0xFF7C5CFC), behavior: SnackBarBehavior.floating));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: const Text('🔥 DOOM запущено!', style: TextStyle(fontWeight: FontWeight.bold)),
+          backgroundColor: AppPalette.accent, behavior: SnackBarBehavior.floating));
       } catch (e) {
         _openMiniDoom();
       }
@@ -699,6 +744,7 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _position.dispose();
     if (Platform.isWindows) windowManager.removeListener(this);
     Player.dispose();
     super.dispose();
@@ -729,33 +775,26 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     if (AppConfig.forceOnboarding) {
       return OnboardingScreen(onDone: () => setState(() {}));
     }
-    return _isMinimized
-        ? DragToMoveArea(
-            child: MiniPlayerWidget(
-              song: _currentSong,
-              isPlaying: _isPlaying,
-              position: _position,
-              duration: _duration,
-              onPlayPause: () => _isPlaying ? Player.pause() : Player.resume(),
-              onNext: _playNext,
-              onPrev: _playPrev,
-              onStop: _stopPlayer,
-              onExpand: () => _setMiniMode(false),
+    if (_isMinimized) {
+      return DragToMoveArea(
+            child: ValueListenableBuilder<Duration>(
+              valueListenable: _position,
+              builder: (_, position, __) => MiniPlayerWidget(
+                song: _currentSong,
+                isPlaying: _isPlaying,
+                position: position,
+                duration: _duration,
+                onPlayPause: () => _isPlaying ? Player.pause() : Player.resume(),
+                onNext: _playNext,
+                onPrev: _playPrev,
+                onStop: _stopPlayer,
+                onExpand: () => _setMiniMode(false),
+              ),
             ),
-          )
-        : Stack(children: [
-            // Матовий (frosted) фон — на Windows це шпалери робочого столу
-            // (якщо перемикач увімкнутий), на Android — зображення з
-            // галереї, вибране користувачем. Працює на всіх вкладках.
-            if (AppConfig.hasCustomBackground) ...[
-              Positioned.fill(child: Image.file(
-                File(AppConfig.backgroundImagePath!), fit: BoxFit.cover)),
-              Positioned.fill(child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: Container(color: Colors.black.withOpacity(0.55)))),
-            ],
-            Scaffold(
-              backgroundColor: AppConfig.hasCustomBackground ? Colors.transparent : const Color(0xFF0A0A0F),
+      );
+    }
+    final scaffold = Scaffold(
+      backgroundColor: AppConfig.hasCustomBackground ? Colors.transparent : AppPalette.scaffold,
               // Тіло — єдиний слот, чию висоту Scaffold обмежує сам, з
               // урахуванням bottomSheet (мініплеєр) і bottomNavigationBar.
               // Тому список завжди прокручується до останнього рядка й
@@ -797,17 +836,20 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                 ]),
                 // На Windows — ефемерний Media Overlay (при наведенні).
                 if (Platform.isWindows)
-                  Positioned.fill(child: MediaOverlay(
-                    song: _currentSong,
-                    isPlaying: _isPlaying,
-                    position: _position,
-                    duration: _duration,
-                    onPlayPause: () => _isPlaying ? Player.pause() : Player.resume(),
-                    onNext: _playNext,
-                    onPrev: _playPrev,
-                    onStop: _stopPlayer,
-                    onMinimize: _toggleMinimize,
-                    onSeek: (pos) => Player.seek(pos),
+                  Positioned.fill(child: ValueListenableBuilder<Duration>(
+                    valueListenable: _position,
+                    builder: (_, position, __) => MediaOverlay(
+                      song: _currentSong,
+                      isPlaying: _isPlaying,
+                      position: position,
+                      duration: _duration,
+                      onPlayPause: () => _isPlaying ? Player.pause() : Player.resume(),
+                      onNext: _playNext,
+                      onPrev: _playPrev,
+                      onStop: _stopPlayer,
+                      onMinimize: _toggleMinimize,
+                      onSeek: (pos) => Player.seek(pos),
+                    ),
                   )),
               ]),
               // Мініплеєр лежить у власному слоті Scaffold НАД навігацією,
@@ -815,21 +857,31 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
               // від тіла — жодних ручних відступів і перекриттів.
               // Старий дизайн плеєра увімкнений за замовчуванням (AppConfig).
               bottomSheet: (!Platform.isWindows && _currentSong != null && AppConfig.useOldPlayerDesign)
-                  ? MobileMiniPlayer(
-                      song: _currentSong!,
-                      isPlaying: _isPlaying,
-                      position: _position,
-                      duration: _duration,
-                      onPlayPause: () => _isPlaying ? Player.pause() : Player.resume(),
-                      onNext: _playNext,
-                      onPrev: _playPrev,
-                      onStop: _stopPlayer,
+                  ? ValueListenableBuilder<Duration>(
+                      valueListenable: _position,
+                      builder: (_, position, __) => MobileMiniPlayer(
+                        song: _currentSong!,
+                        isPlaying: _isPlaying,
+                        position: position,
+                        duration: _duration,
+                        onPlayPause: () => _isPlaying ? Player.pause() : Player.resume(),
+                        onNext: _playNext,
+                        onPrev: _playPrev,
+                        onStop: _stopPlayer,
+                      ),
                     )
                   : null,
-              bottomNavigationBar:
-                  AeroBottomNav(current: _tab, onChange: (i) => setState(() => _tab = i)),
-            ),
-        ]);
+      bottomNavigationBar:
+          AeroBottomNav(current: _tab, onChange: (i) => setState(() => _tab = i)),
+    );
+    // Шпалери/зображення фону — без BackdropFilter: зображення + scrim.
+    if (AppConfig.hasCustomBackground) {
+      return UiPageBackground(
+        wallpaperPath: AppConfig.backgroundImagePath,
+        child: scaffold,
+      );
+    }
+    return scaffold;
   }
 }
 

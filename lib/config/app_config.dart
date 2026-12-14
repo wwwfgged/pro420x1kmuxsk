@@ -1,9 +1,11 @@
 ﻿import 'dart:io';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
 import '../platform_utils.dart';
 
-/// Конфігурація додатку pro420x1kmuxsk v6.1.0 (Windows)
+/// Конфігурація додатку pro420x1kmuxsk v6.2.0 (Windows)
 /// 
 /// Ключі запуску:
 ///   --help        Показати список ключів
@@ -50,6 +52,23 @@ class AppConfig {
   static String get themeName => _themeName;
   static Future<void> setThemeName(String id) async {
     _themeName = id;
+    themeRevision.value++;
+    await _save();
+  }
+
+  /// 'dark' | 'light' — режим кольору інтерфейсу (світла тема для ПК).
+  /// За замовчуванням 'dark', тобто старий вигляд не змінюється.
+  static String _colorMode = 'dark';
+  static String get colorMode => _colorMode;
+  static bool get isLightMode => _colorMode == 'light';
+
+  /// Сповіщає корінь застосунку про зміну теми — MaterialApp і
+  /// ПК-інтерфейс перебудовуються без перезапуску.
+  static final ValueNotifier<int> themeRevision = ValueNotifier<int>(0);
+
+  static Future<void> setColorMode(String value) async {
+    _colorMode = value == 'light' ? 'light' : 'dark';
+    themeRevision.value++;
     await _save();
   }
 
@@ -178,6 +197,7 @@ class AppConfig {
         _desktopLayout = json['desktopLayout'] as bool? ?? !isMobilePlatform;
         _firstLaunchDone = json['firstLaunchDone'] as bool? ?? false;
         _themeName = json['themeName'] as String? ?? 'purple';
+        _colorMode = json['colorMode'] as String? ?? 'dark';
         _customAppName = json['customAppName'] as String?;
         _avatarPath = json['avatarPath'] as String?;
         if (_avatarPath != null && !File(_avatarPath!).existsSync()) _avatarPath = null;
@@ -224,12 +244,20 @@ class AppConfig {
     }
 
     if (_wallpaperBg) await _loadWallpaper();
+
+    // Конфіг читається АСИНХРОННО вже після першого кадру (див. main.dart),
+    // тому корінь застосунку встигає збудуватися з типовими значеннями.
+    // Без цього повідомлення збережена тема застосовувалась до екранів,
+    // але MaterialApp (colorScheme, діалоги, індикатори) лишався зі
+    // стартовим синім акцентом — виглядало так, ніби зміна кольору
+    // «не працює» після перезапуску.
+    themeRevision.value++;
   }
 
   static void _printHelp() {
     print('''
 ╔══════════════════════════════════════════════╗
-║        pro420x1kmuxsk v6.1.0 (Windows)        ║
+║        pro420x1kmuxsk v6.2.0 (Windows)        ║
 ╚══════════════════════════════════════════════╝
 
 Використання:
@@ -268,6 +296,7 @@ class AppConfig {
         'desktopLayout': _desktopLayout,
         'firstLaunchDone': _firstLaunchDone,
         'themeName': _themeName,
+        'colorMode': _colorMode,
         'customAppName': _customAppName,
         'avatarPath': _avatarPath,
         'cornerStyle': _cornerStyle,
@@ -296,12 +325,19 @@ class AppConfig {
     await _save();
   }
 
-  /// Завантажити шпалери робочого столу (Windows).
-  /// Windows завжди кешує поточні шпалери робочого стола сюди —
-  /// не треба ніяких зовнішніх команд (gsettings/magick — то було
-  /// з Linux-версії і на Windows не існує).
-  /// На Android аналога "шпалер робочого столу" немає — фіча вимкнена.
+  /// Завантажити поточні шпалери робочого столу (Windows).
+  ///
+  /// Раніше сам шлях показувався напряму з TranscodedWallpaper. Через це
+  /// були два баги: (1) Windows оновлює цей файл не одразу, тому показувалась
+  /// стара шпалера; (2) Flutter кешує Image.file за шляхом, тому навіть після
+  /// оновлення файлу картинка лишалась старою. Тепер ми:
+  ///   - дістаємо реальний шлях із реєстру (включно зі слайд-шоу/Spotlight),
+  ///   - копіюємо байти у власний кеш під новим ім'ям (новий ключ кешу),
+  ///   - чистимо imageCache на всяк випадок.
+  /// Якщо шпалеру не вдалося прочитати — _wallpaperPath стає null і UI
+  /// просто показує звичайний градієнт замість червоної помилки Image.file.
   static Future<void> _loadWallpaper() async {
+    _wallpaperPath = null;
     if (!Platform.isWindows) return;
     try {
       final appData = Platform.environment['APPDATA'];
@@ -309,18 +345,96 @@ class AppConfig {
         print('[AppConfig] Wallpaper: APPDATA недоступний');
         return;
       }
-      final cached = '$appData/Microsoft/Windows/Themes/TranscodedWallpaper';
-      if (await File(cached).exists()) {
-        _wallpaperPath = cached;
-        print('[AppConfig] Wallpaper: $_wallpaperPath');
+
+      String? source;
+      for (final candidate in await _wallpaperCandidates()) {
+        if (candidate.isEmpty || !File(candidate).existsSync()) continue;
+        try {
+          final bytes = await File(candidate).readAsBytes();
+          if (bytes.isNotEmpty && _imageExtension(bytes) != null) {
+            source = candidate;
+            break;
+          }
+        } catch (_) {
+          // Файл може бути заблокований системою — пробуємо наступний.
+        }
+      }
+      if (source == null) {
+        print('[AppConfig] Wallpaper: не знайдено читану шпалеру');
         return;
       }
-      print('[AppConfig] Wallpaper: файл кешу шпалер не знайдено');
+
+      final bytes = await File(source).readAsBytes();
+      final ext = _imageExtension(bytes)!;
+      final dir = '$appData/muzik420/wallpaper_cache';
+      await Directory(dir).create(recursive: true);
+
+      // Прибираємо старі копії, щоб не накопичувати файли при кожній зміні.
+      final old = Directory(dir).listSync()
+          .whereType<File>()
+          .where((f) => f.path.split(Platform.pathSeparator).last.startsWith('wallpaper_'));
+      for (final f in old) {
+        try { await f.delete(); } catch (_) {}
+      }
+
+      // Нова назва = новий ключ у imageCache, тож зміна шпалери завжди
+      // відображається одразу, навіть без перезапуску застосунку.
+      final dest = '$dir${Platform.pathSeparator}wallpaper_'
+          '${DateTime.now().microsecondsSinceEpoch}.$ext';
+      await File(dest).writeAsBytes(bytes, flush: true);
+      _wallpaperPath = dest;
+
+      // Додатково скидаємо кеш на випадок, якщо щось тримає старий ImageProvider.
+      imageCache.clear();
+      imageCache.clearLiveImages();
+      print('[AppConfig] Wallpaper: $_wallpaperPath');
     } catch (e) {
+      _wallpaperPath = null;
       print('[AppConfig] Wallpaper error: $e');
     }
   }
 
+  /// Можливі джерела поточної шпалери — від найточнішого до фолбеку.
+  static Future<List<String>> _wallpaperCandidates() async {
+    final result = <String>[];
+    Future<void> query(String key, String value) async {
+      try {
+        final r = await Process.run('reg', ['query', key, '/v', value],
+            stdoutEncoding: systemEncoding, stderrEncoding: systemEncoding);
+        if (r.exitCode != 0) return;
+        final m = RegExp('$value\\s+REG_(?:EXPAND_)?SZ\\s+(.+)')
+            .firstMatch(r.stdout.toString());
+        if (m != null) result.add(m.group(1)!.trim());
+      } catch (_) {}
+    }
+
+    // Історія фонів — містить фактичний файл слайд-шоу / Spotlight.
+    await query(r'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers',
+        'BackgroundHistoryPath0');
+    // Звичайна (не слайд-шоу) шпалера з реєстру.
+    await query(r'HKCU\Control Panel\Desktop', 'WallPaper');
+
+    final appData = Platform.environment['APPDATA'];
+    if (appData != null && appData.isNotEmpty) {
+      result.add('$appData/Microsoft/Windows/Themes/TranscodedWallpaper');
+    }
+    return result;
+  }
+
+  /// Визначення формату за magic bytes — файл TranscodedWallpaper не має
+  /// розширення, а Image.file на Windows іноді відмовляється без нього.
+  static String? _imageExtension(List<int> b) {
+    if (b.length < 4) return null;
+    if (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return 'jpg';
+    if (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return 'png';
+    if (b[0] == 0x42 && b[1] == 0x4D) return 'bmp';
+    if (b.length > 11 && b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46
+        && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50) return 'webp';
+    return null;
+  }
+
+  /// Викликається при поверненні у застосунок — підхоплює зміну шпалери
+  /// в Windows (у тому числі ротацію слайд-шоу).
   static Future<void> reloadWallpaper() async {
     if (_wallpaperBg) await _loadWallpaper();
   }
