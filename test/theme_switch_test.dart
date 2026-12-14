@@ -1,7 +1,4 @@
-// Перевірка живої зміни акцентного кольору з налаштувань.
-// 1) Видима секція «Колір теми» — основний шлях користувача.
-// 2) Debug-меню (5 тапів по версії) — прихований шлях, лишається робочим.
-import 'dart:io';
+﻿import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,25 +23,18 @@ Widget _root() => ValueListenableBuilder<int>(
       ),
     );
 
-String get _cfgPath {
-  final appData = Platform.environment['APPDATA'];
-  return appData == null || appData.isEmpty
-      ? '${Platform.environment['USERPROFILE']}/AppData/Roaming/muzik420/config.json'
-      : '$appData/muzik420/config.json';
-}
-
 void main() {
   String? configBackup;
 
   setUp(() {
     // AppConfig._save() пише в реальний config.json — зберігаємо його
     // вміст і повертаємо після тесту, щоб не змінювати налаштування машини.
-    final f = File(_cfgPath);
+    final f = File(AppConfig.cfgPathDisplay);
     configBackup = f.existsSync() ? f.readAsStringSync() : null;
   });
 
   tearDown(() {
-    final f = File(_cfgPath);
+    final f = File(AppConfig.cfgPathDisplay);
     if (configBackup != null) {
       f.parent.createSync(recursive: true);
       f.writeAsStringSync(configBackup!);
