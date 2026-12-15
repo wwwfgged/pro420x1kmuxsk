@@ -1,6 +1,8 @@
 ﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/song.dart';
+import '../theme/app_palette.dart';
+import '../ui/ui.dart';
 
 class MiniPlayerWidget extends StatelessWidget {
   final Song? song;
@@ -15,49 +17,32 @@ class MiniPlayerWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 320, height: 120,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF12121A),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF2A2A40)),
-      ),
+    return UiSurface(
+      width: 320,
+      tone: UiTone.overlay,
+      radius: UiRadius.lg,
+      shadow: true,
+      padding: const EdgeInsets.all(UiSpace.x3),
       child: Column(children: [
         Row(children: [
-          if (song?.coverPath != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.file(File(song!.coverPath!), width: 48, height: 48, fit: BoxFit.cover))
-          else
-            Container(
-              width: 48, height: 48,
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(colors: [Color(0xFF7C5CFC), Color(0xFFFC5C9C)]),
-                borderRadius: BorderRadius.all(Radius.circular(8)),
-              ),
-              child: const Icon(Icons.music_note, color: Colors.white)),
-          const SizedBox(width: 10),
+          _Cover(path: song?.coverPath, size: 48),
+          const SizedBox(width: UiSpace.x3),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(song?.title ?? 'Немає пісні',
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text('${_fmt(position)} / ${_fmt(duration)}',
-              style: const TextStyle(color: Color(0xFF6A6A88), fontSize: 10)),
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppPalette.onSurface),
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text('${_fmt(position)} / ${_fmt(duration)}', style: UiText.tiny),
           ])),
-          IconButton(icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF6A6A88)),
-            onPressed: onStop, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
-          IconButton(icon: const Icon(Icons.open_in_full_rounded, size: 18, color: Color(0xFF6A6A88)),
-            onPressed: onExpand, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
+          UiIconButton(icon: Icons.close_rounded, iconSize: 18, onPressed: onStop),
+          UiIconButton(icon: Icons.open_in_full_rounded, iconSize: 18, onPressed: onExpand),
         ]),
-        const SizedBox(height: 4),
+        const SizedBox(height: UiSpace.x1),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          IconButton(icon: const Icon(Icons.skip_previous_rounded, color: Color(0xFF6A6A88), size: 22),
-            onPressed: onPrev, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
-          IconButton(icon: Icon(isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
-            color: const Color(0xFF7C5CFC), size: 32),
-            onPressed: onPlayPause, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
-          IconButton(icon: const Icon(Icons.skip_next_rounded, color: Color(0xFF6A6A88), size: 22),
-            onPressed: onNext, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
+          UiIconButton(icon: Icons.skip_previous_rounded, onPressed: onPrev, iconSize: 22),
+          const SizedBox(width: UiSpace.x2),
+          UiPlayButton(isPlaying: isPlaying, onPressed: onPlayPause, size: 34),
+          const SizedBox(width: UiSpace.x2),
+          UiIconButton(icon: Icons.skip_next_rounded, onPressed: onNext, iconSize: 22),
         ]),
       ]),
     );
@@ -77,46 +62,45 @@ class MiniPlayerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF12121A),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF2A2A40)),
-      ),
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    return UiSurface(
+      margin: const EdgeInsets.symmetric(horizontal: UiSpace.x3, vertical: UiSpace.x2),
+      padding: const EdgeInsets.symmetric(horizontal: UiSpace.x3, vertical: UiSpace.x2),
+      tone: UiTone.overlay,
+      radius: UiRadius.md,
       child: Row(children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: song.coverPath != null
-              ? Image.file(File(song.coverPath!), width: 40, height: 40, fit: BoxFit.cover)
-              : Container(
-                  width: 40, height: 40,
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(colors: [Color(0xFF7C5CFC), Color(0xFFFC5C9C)]),
-                    borderRadius: BorderRadius.all(Radius.circular(8)),
-                  ),
-                  child: const Icon(Icons.music_note, color: Colors.white))),
-        const SizedBox(width: 10),
+        _Cover(path: song.coverPath, size: 40),
+        const SizedBox(width: UiSpace.x3),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(song.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          Text(song.title,
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppPalette.onSurface),
             maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text('${_fmt(position)} / ${_fmt(duration)}',
-            style: const TextStyle(color: Color(0xFF6A6A88), fontSize: 10)),
+          Text('${_fmt(position)} / ${_fmt(duration)}', style: UiText.tiny),
         ])),
-        IconButton(icon: const Icon(Icons.skip_previous_rounded, color: Color(0xFF6A6A88), size: 22),
-          onPressed: onPrev, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
-        IconButton(icon: Icon(isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
-          color: const Color(0xFF7C5CFC), size: 30),
-          onPressed: onPlayPause, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
-        IconButton(icon: const Icon(Icons.skip_next_rounded, color: Color(0xFF6A6A88), size: 22),
-          onPressed: onNext, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
-        IconButton(icon: const Icon(Icons.close_rounded, color: Color(0xFF6A6A88), size: 20),
-          onPressed: onStop, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
-        IconButton(icon: const Icon(Icons.remove_rounded, color: Color(0xFF6A6A88), size: 20),
-          onPressed: onMinimize, padding: EdgeInsets.zero, constraints: const BoxConstraints()),
+        UiIconButton(icon: Icons.skip_previous_rounded, onPressed: onPrev, iconSize: 22),
+        UiPlayButton(isPlaying: isPlaying, onPressed: onPlayPause, size: 32),
+        UiIconButton(icon: Icons.skip_next_rounded, onPressed: onNext, iconSize: 22),
+        UiIconButton(icon: Icons.close_rounded, onPressed: onStop, iconSize: 20),
+        UiIconButton(icon: Icons.remove_rounded, onPressed: onMinimize, iconSize: 20),
       ]),
     );
   }
 }
 
+class _Cover extends StatelessWidget {
+  final String? path;
+  final double size;
+  const _Cover({this.path, required this.size});
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(UiRadius.sm),
+        child: path != null
+            ? Image.file(File(path!), width: size, height: size, fit: BoxFit.cover)
+            : Container(
+                width: size,
+                height: size,
+                color: AppPalette.accentSoft,
+                child: Icon(Icons.music_note, color: AppPalette.accent, size: size * 0.5),
+              ),
+      );
+}

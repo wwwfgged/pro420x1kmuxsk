@@ -1,8 +1,9 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/song.dart';
-import '../screens/songs_tab_desktop.dart' show AeroColors, AeroGlass;
+import '../theme/app_palette.dart';
+import '../ui/ui.dart';
 
 /// Компактний медіа-плеєр overlay (стиль Windows 11)
 /// З'являється при наведенні мишки на нижній правий кут
@@ -175,70 +176,60 @@ class _MediaCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return UiSurface(
       width: 300,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: const LinearGradient(
-          colors: [Color(0xEE12121E), Color(0xEE0D0D18)],
-          begin: Alignment.topLeft, end: Alignment.bottomRight),
-        border: Border.all(color: AeroColors.glassBorder, width: 0.5),
-        boxShadow: [
-          BoxShadow(color: AeroColors.glow, blurRadius: 20, spreadRadius: -4),
-          BoxShadow(color: Colors.black.withOpacity(0.5),
-            blurRadius: 24, offset: const Offset(0, 8)),
-        ]),
+      tone: UiTone.overlay,
+      radius: UiRadius.lg,
+      shadow: true,
+      padding: EdgeInsets.zero,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         // Cover + info
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          padding: const EdgeInsets.fromLTRB(UiSpace.x3, UiSpace.x3, UiSpace.x3, UiSpace.x2),
           child: Row(children: [
             // Cover
             ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(UiRadius.sm),
               child: song.coverPath != null
                 ? Image.file(File(song.coverPath!),
                     width: 52, height: 52, fit: BoxFit.cover)
                 : Container(width: 52, height: 52,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [AeroColors.primary, AeroColors.secondary]),
-                      borderRadius: const BorderRadius.all(Radius.circular(10))),
-                    child: const Icon(Icons.music_note,
-                      color: Colors.white, size: 26))),
-            const SizedBox(width: 12),
+                    color: AppPalette.accentSoft,
+                    child: Icon(Icons.music_note,
+                      color: AppPalette.accent, size: 26))),
+            const SizedBox(width: UiSpace.x3),
 
             // Title + time
             Expanded(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(song.title,
-                style: const TextStyle(
-                  color: Colors.white, fontSize: 14,
+                style: TextStyle(
+                  color: AppPalette.onSurface, fontSize: 14,
                   fontWeight: FontWeight.w600),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 2),
               Text(song.artist,
-                style: const TextStyle(
-                  color: Color(0x886A6A88), fontSize: 11),
+                style: TextStyle(
+                  color: AppPalette.textMuted, fontSize: 11),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 4),
               Text('${fmt(position)} / ${fmt(duration)}',
-                style: const TextStyle(
-                  color: Color(0x666A6A88), fontSize: 10)),
+                style: TextStyle(
+                  color: AppPalette.textFaint, fontSize: 10)),
             ])),
 
             // Close
-            GestureDetector(
-              onTap: onStop,
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                child: const Icon(Icons.close_rounded,
-                  color: Color(0x776A6A88), size: 16))),
+            UiIconButton(
+              icon: Icons.close_rounded,
+              iconSize: 16,
+              color: AppPalette.textFaint,
+              onPressed: onStop,
+            ),
           ])),
 
         // Progress bar (клікабельний + перетягуваний для перемотки)
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: UiSpace.x3),
           child: LayoutBuilder(
             builder: (context, constraints) {
               void handleSeek(double dx) {
@@ -252,13 +243,10 @@ class _MediaCard extends StatelessWidget {
                 child: Padding(
                   // Невелика вертикальна "подушка" — легше поцілити пальцем/мишкою
                   padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: progress.clamp(0.0, 1.0),
-                      backgroundColor: Colors.white.withOpacity(0.1),
-                      valueColor: AlwaysStoppedAnimation(AeroColors.primary),
-                      minHeight: 3)),
+                  child: UiProgressBar(
+                    value: progress.clamp(0.0, 1.0).toDouble(),
+                    height: 3,
+                  ),
                 ),
               );
             },
@@ -267,42 +255,43 @@ class _MediaCard extends StatelessWidget {
 
         // Controls
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          padding: const EdgeInsets.fromLTRB(UiSpace.x3, 0, UiSpace.x3, UiSpace.x3),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               // Minimize
-              _Btn(icon: Icons.remove_rounded,
-                onTap: onMinimize, size: 18,
-                color: const Color(0x776A6A88)),
+              UiIconButton(
+                icon: Icons.remove_rounded,
+                onPressed: onMinimize,
+                iconSize: 18,
+                color: AppPalette.textFaint,
+              ),
               const Spacer(),
 
               // Prev
-              _Btn(icon: Icons.skip_previous_rounded,
-                onTap: onPrev, size: 22),
+              UiIconButton(
+                icon: Icons.skip_previous_rounded,
+                onPressed: onPrev,
+                iconSize: 22,
+              ),
 
-              const SizedBox(width: 8),
+              const SizedBox(width: UiSpace.x2),
 
               // Play/Pause — головна кнопка
-              GestureDetector(
-                onTap: onPlayPause,
-                child: Container(
-                  width: 42, height: 42,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [AeroColors.primary, AeroColors.secondary]),
-                    boxShadow: [
-                      BoxShadow(color: AeroColors.glow, blurRadius: 12)]),
-                  child: Icon(
-                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    color: Colors.white, size: 22))),
+              UiPlayButton(
+                isPlaying: isPlaying,
+                onPressed: onPlayPause,
+                size: 42,
+              ),
 
-              const SizedBox(width: 8),
+              const SizedBox(width: UiSpace.x2),
 
               // Next
-              _Btn(icon: Icons.skip_next_rounded,
-                onTap: onNext, size: 22),
+              UiIconButton(
+                icon: Icons.skip_next_rounded,
+                onPressed: onNext,
+                iconSize: 22,
+              ),
 
               const Spacer(),
 
@@ -313,20 +302,4 @@ class _MediaCard extends StatelessWidget {
   }
 }
 
-class _Btn extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
-  final double size;
-  final Color color;
-
-  const _Btn({required this.icon, required this.onTap,
-    this.size = 20, this.color = AeroColors.textSecondary});
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.all(6),
-      child: Icon(icon, color: color, size: size)));
-}
 

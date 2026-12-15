@@ -1,5 +1,6 @@
 ﻿import 'package:flutter/material.dart';
 import '../models/song.dart';
+import '../ui/ui.dart';
 import 'song_tile.dart';
 
 class EditOpt {
@@ -16,40 +17,19 @@ class EditSheet extends StatelessWidget {
   const EditSheet({super.key, required this.title, required this.options});
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.of(context).size.height * 0.85,
-    ),
-    child: Container(
-      decoration: const BoxDecoration(color: Color(0xFF12121A),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(color: const Color(0xFF2A2A40), borderRadius: BorderRadius.circular(2))),
-        Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
-          maxLines: 1, overflow: TextOverflow.ellipsis),
-        const SizedBox(height: 4),
-        Flexible(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              ...options.map((o) => Material(color: Colors.transparent,
-                child: InkWell(onTap: o.onTap, borderRadius: BorderRadius.circular(12),
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                    child: Row(children: [
-                      Container(width: 38, height: 38,
-                        decoration: BoxDecoration(color: o.color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
-                        child: Icon(o.icon, color: o.onTap != null ? o.color : o.color.withOpacity(0.3), size: 18)),
-                      const SizedBox(width: 12),
-                      Text(o.label, style: TextStyle(
-                        color: o.onTap != null ? Colors.white : const Color(0xFF4A4A60),
-                        fontSize: 14, fontWeight: FontWeight.w500)),
-                    ])))))
-            ]),
+  Widget build(BuildContext context) => UiSheet(
+    title: title,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final o in options)
+          UiTile(
+            icon: o.icon,
+            iconColor: o.color,
+            title: o.label,
+            onTap: o.onTap,
           ),
-        ),
-      ]),
+      ],
     ),
   );
 }

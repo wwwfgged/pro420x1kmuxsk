@@ -172,6 +172,25 @@ class PlaylistStore {
     await _writeAll(file, entries);
   }
 
+  /// Додає одразу кілька шляхів (створює плейлист, якщо його ще немає).
+  /// Використовується після імпорту YouTube/Spotify-плейлиста.
+  static Future<void> addSongs(
+      File file, String playlistName, List<String> songPaths) async {
+    if (songPaths.isEmpty) return;
+    final entries = await readAll(file);
+    final idx = entries.indexWhere((e) => e.name == playlistName);
+    final merged = idx == -1 ? <String>[] : [...entries[idx].paths];
+    for (final path in songPaths) {
+      if (path.isNotEmpty && !merged.contains(path)) merged.add(path);
+    }
+    if (idx == -1) {
+      entries.add(PlaylistEntry(playlistName, merged));
+    } else {
+      entries[idx] = PlaylistEntry(playlistName, merged);
+    }
+    await _writeAll(file, entries);
+  }
+
   static Future<void> removeSong(File file, String playlistName, String songPath) async {
     final entries = await readAll(file);
     final idx = entries.indexWhere((e) => e.name == playlistName);
