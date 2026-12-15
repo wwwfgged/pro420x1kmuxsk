@@ -1173,14 +1173,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     widget.onWallpaperChanged?.call();
                   })
               : Icon(Icons.chevron_right_rounded, color: AppPalette.textGhost),
-        if (AppConfig.hasCustomBgImage)
-          UiTile(icon: Icons.hide_image_rounded, iconColor: AppPalette.danger,
-            title: 'Прибрати фото',
-            trailing: Icon(Icons.chevron_right_rounded, color: AppPalette.textGhost),
             onTap: () async {
-              await AppConfig.setBgImagePath(null);
-              setState(() {});
-              widget.onWallpaperChanged?.call();
+              final picker = ImagePicker();
+              final img = await picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
+              if (img != null) {
+                await AppConfig.setBgImagePath(await persistPickedImage(img.path, 'bg_image'));
+                setState(() {});
+                widget.onWallpaperChanged?.call();
+              }
             })
         else
           UiToggleTile(
@@ -1206,6 +1206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             setState(() {});
             widget.onWallpaperChanged?.call();
           }),
+      ]),
 
       const SizedBox(height: UiSpace.x4),
 
